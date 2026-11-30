@@ -1,0 +1,28 @@
+{
+  "true_positives": 215,
+  "false_positives": 16661,
+  "false_negatives": 9,
+  "ignored_candidates_on_excluded_findings": 877,
+  "duplicate_candidates_ignored": 47,
+  "reference_nodules": 224,
+  "num_scans": 178,
+  "num_candidates_after_100_mark_cap": 17800,
+  "cpm_subset_diagnostic": 0.707908163265306,
+  "sensitivities_at_fp_per_scan": {
+    "0.125": 0.4955357142857143,
+    "0.25": 0.6294642857142857,
+    "0.5": 0.6919642857142857,
+    "1.0": 0.71875,
+    "2.0": 0.78125,
+    "4.0": 0.7946428571428571,
+    "8.0": 0.84375
+  },
+  "bootstrap_samples_requested": 1000,
+  "bootstrap_samples_used": 1000,
+  "bootstrap_seed": 42,
+  "cpm_subset_95pct_percentile_ci": [
+    0.6475358702432938,
+    0.7627906976744185
+  ],
+  "note": "Subset CPM using official coordinate matching/cap/bootstrap rules; not comparable to the official 888-scan CPM."
+}

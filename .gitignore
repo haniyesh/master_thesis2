@@ -1,0 +1,27 @@
+# Python environments and caches
+.venv*/
+venv*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Model artifacts and checkpoints
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Datasets and generated outputs
+data/
+logs/
+results/
+runs/
+positives/
+*.zip
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
