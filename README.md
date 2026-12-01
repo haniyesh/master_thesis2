@@ -8,7 +8,7 @@ This workspace contains a TensorFlow MGI-CNN baseline and frozen-weight test-tim
 - Baseline training: `phase_02_source_model/train_mgi_tf2_paper_subset.py`
 - Five scan-disjoint folds: `data/mgi_scan_subset_20pct_cv/fold0.csv` through `fold4.csv`
 - Five trained checkpoints: `runs/mgi_tf2_scan20_paper_cv/fold0/manifest_subset/final.weights.h5` through `fold4/...`
-- Coordinate-based CPM evaluator: `phase_06_evaluation/evaluate_luna16_froc_subset.py`
+- Coordinate-based CPM evaluator: `phase_03_evaluation/evaluate_luna16_froc_subset.py`
 
 Each fold checkpoint predicts only its held-out scans. The baseline subset CPM is 0.67347. Its evaluation summary is in `runs/mgi_tf2_scan20_paper_cv/E0_baseline/`.
 
@@ -22,7 +22,7 @@ Run E1 with the project's TensorFlow GPU environment:
 
 ```bash
 source activate_tf_gpu.sh
-python -m phase_06_evaluation.run_e1_mc_dropout_tf --passes 20 --batch-size 128
+python -m phase_03_evaluation.run_e1_mc_dropout_tf --passes 20 --batch-size 128
 ```
 
 ## Reproduction scope

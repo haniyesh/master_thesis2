@@ -39,7 +39,7 @@
 
 ## Main Artifacts
 - Model/train: `phase_02_source_model/model_tf2.py`, `phase_02_source_model/train_mgi_tf2_paper_subset.py`
-- Eval: `phase_06_evaluation/evaluate_luna16_froc_subset.py`
-- E1/E2/E3: `phase_06_evaluation/run_e1_mc_dropout_tf.py`, `phase_06_evaluation/run_e3_augmentation_disagreement_tf.py`
-- E4-E7: `phase_06_evaluation/run_e4_class_aware_filter.py`, `run_e5_confidence_memory.py`, `run_e6_classifier_adaptation_tf.py`, `run_e7_consistency_adaptation_tf.py`
+- Eval: `phase_03_evaluation/evaluate_luna16_froc_subset.py`
+- E1/E2/E3: `phase_03_evaluation/run_e1_mc_dropout_tf.py`, `phase_03_evaluation/run_e3_augmentation_disagreement_tf.py`
+- E4-E7: `phase_03_evaluation/run_e4_class_aware_filter.py`, `run_e5_confidence_memory.py`, `run_e6_classifier_adaptation_tf.py`, `run_e7_consistency_adaptation_tf.py`
 - Summaries: `runs/mgi_tf2_scan20_paper_cv/*/summary.json`, `runs/mgi_tf2_scan20_paper_cv/*/evaluation/*.json`

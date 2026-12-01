@@ -1,7 +1,7 @@
 import numpy as np
 
 from phase_02_source_model.prepare_mgi_inputs import crop_pad, make_three_views, norm_hu
-from phase_06_evaluation.evaluate_luna16_froc import (
+from phase_03_evaluation.evaluate_luna16_froc import (
     build_froc_vectors, compute_froc, read_scan_ids,
 )
 

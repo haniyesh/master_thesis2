@@ -51,7 +51,7 @@ def main():
     a = parser.parse_args()
     if a.batch_size < 2:
         raise ValueError('Batch size must be >=2 for BatchNorm adaptation')
-    base = Path(__file__).resolve().parent
+    base = Path(__file__).resolve().parents[1]
     input_dir = base/a.input_dir
     out_dir = base/a.out_dir
     weights_root = base/a.weights_root

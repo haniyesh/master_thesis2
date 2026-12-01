@@ -1,0 +1,13 @@
+lndb 1/3 1: candidates=350, nodule coverage=1/2
+lndb 2/3 2: candidates=350, nodule coverage=1/8
+lndb 3/3 3: candidates=350, nodule coverage=0/5
+SUMMARY: {
+  "dataset": "lndb",
+  "n_scans": 3,
+  "proposals": 1050,
+  "gt_nodules": 15,
+  "covered_nodules": 2,
+  "proposal_coverage": 0.13333333333333333,
+  "NOTE": "Independent common LoG candidate baseline; proposal matching GT used ONLY for evaluation; not equivalent to LUNA16 V2."
+}
+Saved: runs/common_candidate_pilot/lndb

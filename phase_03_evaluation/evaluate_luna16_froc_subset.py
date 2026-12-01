@@ -14,7 +14,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
-from phase_06_evaluation.evaluate_luna16_froc import (
+from phase_03_evaluation.evaluate_luna16_froc import (
     OFFICIAL_GRID, POINTS, build_froc_vectors, candidate_rows_by_scan,
     compute_froc, read_csv, read_scan_ids,
 )

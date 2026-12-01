@@ -2,7 +2,7 @@
 """Evaluate frozen LUNA16 MGI-CNN checkpoints on LNDb labelled findings.
 
 Candidate-level classification only; NOT detection, FP/scan or CPM.
-Usage (from project root): python evaluate_lndb_source_only.py
+Usage (from project root): python -m phase_03_evaluation.evaluate_lndb_source_only
 """
 from __future__ import annotations
 import argparse
@@ -44,7 +44,7 @@ def main():
     ap.add_argument('--paper-settings',choices=['true','false'],default='true',help='Must match training configuration; cannot be inferred from weights!')
     ap.add_argument('--dropout',type=float,default=0.5,help='Must match checkpoint model topology.')
     args=ap.parse_args()
-    root=Path(__file__).resolve().parent
+    root=Path(__file__).resolve().parents[1]
     input_dir=(root / args.input_dir).resolve()
     weights_root=(root / args.weights_root).resolve()
     out_dir=(root / args.out_dir).resolve()

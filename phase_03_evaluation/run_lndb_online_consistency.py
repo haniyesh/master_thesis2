@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Confidence-filtered prequential online entropy adaptation with FROZEN BN statistics for five LUNA16 MGI-CNN checkpoints.
+"""Prequential online flip-consistency adaptation with FROZEN BN statistics for five LUNA16 MGI-CNN checkpoints.
 
 For each target CT scan: predict BEFORE adapting to that scan, then minimize
-binary entropy on its unlabeled candidates (BN inference statistics frozen); persist model/optimizer to next CT.
+consistency loss between original and horizontal/vertical patch flips on unlabeled candidates; persist model/optimizer to next CT.
 
 This is a prequential variant, not an exact implementation of the original
 Tent's adapt-then-predict / batch-statistics inference protocol.
@@ -82,11 +82,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--input-dir', default='data/LNDb/mgi_candidate_level_43')
     ap.add_argument('--weights-root', default='runs/mgi_tf2_scan20_paper_cv')
-    ap.add_argument('--out-dir', default='runs/lndb_online_confidence_filtered_43')
+    ap.add_argument('--out-dir', default='runs/lndb_online_consistency_43')
     ap.add_argument('--batch-size', type=int, default=16)
     ap.add_argument('--lr', type=float, default=1e-5)
-    ap.add_argument('--min-prob', type=float, default=0.05, help='Lower probability bound for entropy update')
-    ap.add_argument('--max-prob', type=float, default=0.95, help='Upper probability bound for entropy update')
     ap.add_argument('--seed', type=int, default=42)
     ap.add_argument('--order', choices=['sorted', 'random'], default='sorted')
     ap.add_argument('--min-adapt-candidates', type=int, default=2,
@@ -94,10 +92,8 @@ def main():
     args = ap.parse_args()
     if args.batch_size < 2 or args.min_adapt_candidates < 2:
         ap.error('batch-size and min-adapt-candidates must be >=2')
-    if not 0 < args.min_prob < 0.5 < args.max_prob < 1:
-        ap.error('Require 0 < min-prob < 0.5 < max-prob < 1')
 
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parents[1]
     inp = (root / args.input_dir).resolve()
     out = (root / args.out_dir).resolve()
     ckpt_root = (root / args.weights_root).resolve()
@@ -163,28 +159,23 @@ def main():
             p_online[rows, k] = online_probs
 
             losses = []
-            selected_count = 0
             if len(rows) >= args.min_adapt_candidates:
                 for chunk in chunks(rows, args.batch_size):
                     # training=False uses frozen BN moving statistics even for small scans.
                     # BN gamma/beta remain trainable and receive gradients.
                     batch = to_views(x, chunk)
+                    # Both transforms apply the SAME spatial flip to all three scales.
+                    # With NHWC inputs: axis=2 flips left/right, axis=1 flips up/down.
+                    flipped_lr = [tf.reverse(v, axis=[2]) for v in batch]
+                    flipped_ud = [tf.reverse(v, axis=[1]) for v in batch]
                     with tf.GradientTape() as tape:
-                        logits = model(batch, training=False)
-                        # Use the same (pre-update) probabilities to select unlabeled
-                        # candidates; stop_gradient prevents selection through the mask.
-                        raw_prob = tf.sigmoid(logits)
-                        mask = tf.stop_gradient(tf.logical_and(
-                            raw_prob >= args.min_prob, raw_prob <= args.max_prob
-                        ))
-                        n_selected = int(tf.reduce_sum(tf.cast(mask, tf.int32)).numpy())
-                        selected_count += n_selected
-                        if n_selected == 0:
-                            continue  # No gradients or optimizer step on this chunk.
-                        prob = tf.clip_by_value(raw_prob, 1e-6, 1 - 1e-6)
-                        entropy = -(prob * tf.math.log(prob) +
-                                    (1 - prob) * tf.math.log(1 - prob))
-                        loss = tf.reduce_sum(tf.where(mask, entropy, tf.zeros_like(entropy))) / n_selected
+                        # A stop-gradient teacher on the original patch prevents
+                        # simply pushing predictions toward either class by entropy.
+                        teacher_p = tf.stop_gradient(tf.sigmoid(model(batch, training=False)))
+                        pred_lr = tf.sigmoid(model(flipped_lr, training=False))
+                        pred_ud = tf.sigmoid(model(flipped_ud, training=False))
+                        loss = 0.5 * (tf.reduce_mean(tf.square(pred_lr - teacher_p)) +
+                                      tf.reduce_mean(tf.square(pred_ud - teacher_p)))
                     grads = tape.gradient(loss, train_vars)
                     pairs = [(g, v) for g, v in zip(grads, train_vars) if g is not None]
                     if not pairs:
@@ -194,12 +185,11 @@ def main():
                     losses.append(float(loss.numpy()))
             history.append({
                 'checkpoint': k, 'scan_step': step, 'LNDbID': sid,
-                'candidate_count': len(rows), 'selected_candidates': selected_count,
-                'adaptation_steps': len(losses),
-                'mean_entropy': float(np.mean(losses)) if losses else None,
+                'candidate_count': len(rows), 'adaptation_steps': len(losses),
+                'mean_consistency_loss': float(np.mean(losses)) if losses else None,
             })
             print(f'  [{k}] CT {step}/{len(group_ids)} LNDbID={sid}: '
-                  f'n={len(rows)} selected={selected_count} updates={len(losses)}', flush=True)
+                  f'n={len(rows)} updates={len(losses)}', flush=True)
         affine_deltas = [v.numpy() - v0 for v, v0 in zip(train_vars, initial_affine)]
         stat_deltas = [np.max(np.abs(l.moving_mean.numpy() - m0)) for l, (m0, v0) in zip(bn_layers, initial_stats)]
         stat_deltas += [np.max(np.abs(l.moving_variance.numpy() - v0)) for l, (m0, v0) in zip(bn_layers, initial_stats)]
@@ -225,30 +215,26 @@ def main():
         result[f'source_fold{k}'] = p_source[:, k]
         result[f'online_fold{k}'] = p_online[:, k]
     result['source_only'] = src
-    result['online_confidence_filtered'] = online
+    result['online_consistency'] = online
     result.to_csv(out / 'predictions.csv', index=False)
     pd.DataFrame(history).to_csv(out / 'adaptation_log.csv', index=False)
     pd.DataFrame(parameter_audit).to_csv(out / 'parameter_audit.csv', index=False)
     report = {
         'protocol': 'prequential_predict_then_adapt (BN moving statistics frozen throughout)',
-        'note': 'Confidence-filtered frozen-BN online entropy minimization, NOT original Tent; BN gamma/beta only',
+        'note': 'Online teacher-student flip-consistency adaptation, fixed BN moving statistics, BN gamma/beta only; NOT Tent',
         'labels_used_for_adaptation': False,
         'candidate_selection': 'LNDb GT-selected findings (NOT full detection)',
-        'source_only': metrics(y, src), 'online_confidence_filtered': metrics(y, online),
+        'source_only': metrics(y, src), 'online_consistency': metrics(y, online),
         'scans': len(groups), 'candidates': len(x),
         'mean_absolute_prediction_shift': float(np.mean(np.abs(online-src))),
         'scan_order': group_ids, 'batch_size': args.batch_size,
         'learning_rate': args.lr, 'min_adapt_candidates': args.min_adapt_candidates,
-        'min_prob': args.min_prob, 'max_prob': args.max_prob,
-        'total_selected_candidates_across_folds_scans': int(sum(h['selected_candidates'] for h in history)),
-        'total_adaptation_steps': int(sum(h['adaptation_steps'] for h in history)),
         'max_abs_gamma_beta_change': float(max(r['max_abs_delta'] for r in parameter_audit)),
     }
     (out / 'summary.json').write_text(json.dumps(report, indent=2, default=int))
     print('\nSource-only:', report['source_only'])
-    print('Online confidence filtered:', report['online_confidence_filtered'])
-    print('Selected across all folds:', report['total_selected_candidates_across_folds_scans'])
-    print('Optimizer updates:', report['total_adaptation_steps'])
+    print('Online consistency:', report['online_consistency'])
+    print('Optimizer updates:', sum(h['adaptation_steps'] for h in history))
     print('Saved:', out.resolve())
 
 if __name__ == '__main__':

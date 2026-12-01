@@ -47,7 +47,7 @@ oof.to_csv(root / 'oof_validation_scores.csv', index=False)
 print(f'Saved out-of-fold predictions for {len(oof)} candidates across {oof.seriesuid.nunique()} scans.')
 PY
 
-/home/haniye/.pyenv/versions/3.12.11/bin/python -m phase_06_evaluation.evaluate_luna16_froc_subset \
+/home/haniye/.pyenv/versions/3.12.11/bin/python -m phase_03_evaluation.evaluate_luna16_froc_subset \
   --annotations data/annotations/annotations.csv \
   --excluded data/annotations/annotations_excluded.csv \
   --seriesuids data/annotations/seriesuids.csv \

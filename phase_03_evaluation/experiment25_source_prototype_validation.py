@@ -13,7 +13,7 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score, average_precision_score
 import tensorflow as tf
 from phase_02_source_model.model_tf2 import build_mgi_cnn
-from experiment22_online_prototype import STREAM, make_views, batches, gap, unit, scores
+from phase_03_evaluation.experiment22_online_prototype import STREAM, make_views, batches, gap, unit, scores
 
 FOLD = 0
 PER_CLASS = 200

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Prequential online entropy adaptation with FROZEN BN statistics for five LUNA16 MGI-CNN checkpoints.
+"""Prequential online TENT-style evaluation of five frozen LUNA16 MGI-CNN checkpoints.
 
 For each target CT scan: predict BEFORE adapting to that scan, then minimize
-binary entropy on its unlabeled candidates (BN inference statistics frozen); persist model/optimizer to next CT.
+binary entropy on its unlabeled candidates; persist model/optimizer to next CT.
 
 This is a prequential variant, not an exact implementation of the original
 Tent's adapt-then-predict / batch-statistics inference protocol.
 
 No labels or scanner identities are used for adaptation; CT grouping is based
 on LNDbID/source_mhd only. Candidate centers are GT-selected: classification,
-NOT end-to-end detection. Gradient updates only BN gamma/beta; moving means/variances are frozen to isolate small-batch BN instability.
+NOT end-to-end detection. Small scans may be skipped for stability.
 """
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--input-dir', default='data/LNDb/mgi_candidate_level_43')
     ap.add_argument('--weights-root', default='runs/mgi_tf2_scan20_paper_cv')
-    ap.add_argument('--out-dir', default='runs/lndb_online_tent_frozen_bn_audit_43')
+    ap.add_argument('--out-dir', default='runs/lndb_online_tent_prequential_43')
     ap.add_argument('--batch-size', type=int, default=16)
     ap.add_argument('--lr', type=float, default=1e-5)
     ap.add_argument('--seed', type=int, default=42)
@@ -93,7 +93,7 @@ def main():
     if args.batch_size < 2 or args.min_adapt_candidates < 2:
         ap.error('batch-size and min-adapt-candidates must be >=2')
 
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parents[1]
     inp = (root / args.input_dir).resolve()
     out = (root / args.out_dir).resolve()
     ckpt_root = (root / args.weights_root).resolve()
@@ -128,10 +128,9 @@ def main():
     p_source = np.full((len(x), 5), np.nan, dtype=np.float64)
     p_online = np.full((len(x), 5), np.nan, dtype=np.float64)
     history = []
-    parameter_audit = []
 
     print(f'Inputs={len(x)}; CT scans={len(groups)}; TensorFlow={tf.__version__}', flush=True)
-    print('Protocol: predict(training=False) -> adapt(training=False, BN affine gradients) -> next CT; persistent optimizer.', flush=True)
+    print('Protocol: predict(training=False) -> adapt(training=True) -> next CT; persistent optimizer.', flush=True)
     for k, path in enumerate(paths):
         tf.keras.backend.clear_session()
         model_source = build_mgi_cnn(paper_settings=True)
@@ -140,10 +139,6 @@ def main():
         model.load_weights(str(path))
         train_vars = configure_tent(model, tf)
         optimizer = tf.keras.optimizers.Adam(learning_rate=args.lr)
-        initial_affine = [v.numpy().copy() for v in train_vars]
-        bn_layers = [l for l in recursive_layers(model) if isinstance(l, tf.keras.layers.BatchNormalization)]
-        initial_stats = [(l.moving_mean.numpy().copy(), l.moving_variance.numpy().copy()) for l in bn_layers]
-        gradient_norms = []
         print(f'Checkpoint {k}: {len(train_vars)} BN trainable tensors', flush=True)
         for step, sid in enumerate(group_ids, 1):
             rows = groups[sid]
@@ -161,11 +156,11 @@ def main():
             losses = []
             if len(rows) >= args.min_adapt_candidates:
                 for chunk in chunks(rows, args.batch_size):
-                    # training=False uses frozen BN moving statistics even for small scans.
-                    # BN gamma/beta remain trainable and receive gradients.
+                    # Call with training=True: BN batch statistics and moving moments update.
+                    # All dropout layers have rate=0, and only BN gamma/beta get gradients.
                     batch = to_views(x, chunk)
                     with tf.GradientTape() as tape:
-                        logits = model(batch, training=False)
+                        logits = model(batch, training=True)
                         # Stable binary entropy using sigmoid + clipped probabilities.
                         prob = tf.clip_by_value(tf.sigmoid(logits), 1e-6, 1 - 1e-6)
                         entropy = -(prob * tf.math.log(prob) +
@@ -175,7 +170,6 @@ def main():
                     pairs = [(g, v) for g, v in zip(grads, train_vars) if g is not None]
                     if not pairs:
                         raise RuntimeError('No BN affine parameter gradients received')
-                    gradient_norms.append(float(tf.linalg.global_norm([g for g, _ in pairs]).numpy()))
                     optimizer.apply_gradients(pairs)
                     losses.append(float(loss.numpy()))
             history.append({
@@ -185,17 +179,6 @@ def main():
             })
             print(f'  [{k}] CT {step}/{len(group_ids)} LNDbID={sid}: '
                   f'n={len(rows)} updates={len(losses)}', flush=True)
-        affine_deltas = [v.numpy() - v0 for v, v0 in zip(train_vars, initial_affine)]
-        stat_deltas = [np.max(np.abs(l.moving_mean.numpy() - m0)) for l, (m0, v0) in zip(bn_layers, initial_stats)]
-        stat_deltas += [np.max(np.abs(l.moving_variance.numpy() - v0)) for l, (m0, v0) in zip(bn_layers, initial_stats)]
-        for v, d in zip(train_vars, affine_deltas):
-            parameter_audit.append({'checkpoint': k, 'variable': getattr(v, 'path', v.name),
-                                    'max_abs_delta': float(np.max(np.abs(d))),
-                                    'mean_abs_delta': float(np.mean(np.abs(d))),
-                                    'l2_delta': float(np.linalg.norm(d))})
-        print(f'  AUDIT checkpoint={k}: max |gamma/beta delta|={max(np.max(np.abs(d)) for d in affine_deltas):.9g}; '
-              f'BN moving-stats max delta={max(stat_deltas, default=0):.9g}; '
-              f'mean gradient norm={np.mean(gradient_norms) if gradient_norms else float("nan"):.9g}', flush=True)
         del model, model_source, optimizer
         tf.keras.backend.clear_session()
         gc.collect()
@@ -210,25 +193,22 @@ def main():
         result[f'source_fold{k}'] = p_source[:, k]
         result[f'online_fold{k}'] = p_online[:, k]
     result['source_only'] = src
-    result['online_tent_frozen_bn'] = online
+    result['online_tent'] = online
     result.to_csv(out / 'predictions.csv', index=False)
     pd.DataFrame(history).to_csv(out / 'adaptation_log.csv', index=False)
-    pd.DataFrame(parameter_audit).to_csv(out / 'parameter_audit.csv', index=False)
     report = {
-        'protocol': 'prequential_predict_then_adapt (BN moving statistics frozen throughout)',
-        'note': 'frozen-BN-stats online entropy-minimization ABLATION, NOT original Tent; BN gamma/beta optimized with fixed source running stats',
+        'protocol': 'prequential_predict_then_adapt (inference BN moving statistics)',
+        'note': 'online TENT-style, NOT exact original Tent batch-stat/adapt-then-predict',
         'labels_used_for_adaptation': False,
         'candidate_selection': 'LNDb GT-selected findings (NOT full detection)',
-        'source_only': metrics(y, src), 'online_tent_frozen_bn': metrics(y, online),
+        'source_only': metrics(y, src), 'online_tent': metrics(y, online),
         'scans': len(groups), 'candidates': len(x),
-        'mean_absolute_prediction_shift': float(np.mean(np.abs(online-src))),
         'scan_order': group_ids, 'batch_size': args.batch_size,
         'learning_rate': args.lr, 'min_adapt_candidates': args.min_adapt_candidates,
-        'max_abs_gamma_beta_change': float(max(r['max_abs_delta'] for r in parameter_audit)),
     }
     (out / 'summary.json').write_text(json.dumps(report, indent=2, default=int))
     print('\nSource-only:', report['source_only'])
-    print('Online TENT frozen BN:', report['online_tent_frozen_bn'])
+    print('Online TENT-style:', report['online_tent'])
     print('Saved:', out.resolve())
 
 if __name__ == '__main__':

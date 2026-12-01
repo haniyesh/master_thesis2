@@ -3,13 +3,13 @@
 
 Examples:
   # Raw CT scan (3 views around center slice)
-  ./.venv/bin/python phase_06_evaluation/view_lndb.py --scan LNDb-0001
+  ./.venv_tf312/bin/python phase_03_evaluation/view_lndb.py --scan LNDb-0001
 
   # Raw CT scan at specific axial slice, save image
-  ./.venv/bin/python phase_06_evaluation/view_lndb.py --scan LNDb-0001 --z 120 --out /tmp/lndb.png
+  ./.venv_tf312/bin/python phase_03_evaluation/view_lndb.py --scan LNDb-0001 --z 120 --out /tmp/lndb.png
 
   # Processed 32x32x32 candidate patch
-  ./.venv/bin/python phase_06_evaluation/view_lndb.py --candidate-id 0 --out /tmp/patch.png
+  ./.venv_tf312/bin/python phase_03_evaluation/view_lndb.py --candidate-id 0 --out /tmp/patch.png
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def show_raw_scan(args: argparse.Namespace) -> None:
         import SimpleITK as sitk
     except Exception as exc:
         raise SystemExit(
-            "SimpleITK required for raw CT viewing. Run with an env that has it, e.g. ./.venv/bin/python"
+            "SimpleITK required for raw CT viewing. Run with an env that has it, e.g. ./.venv_tf312/bin/python"
         ) from exc
 
     scan_path = Path(args.mhd) if args.mhd else find_scan(args.scan, Path(args.image_root))

@@ -130,7 +130,7 @@ for col in ["crop_x_mm", "crop_y_mm", "crop_z_mm"]:
         f"target/source={b/a:.3f}"
     )
 
-out = ROOT / "phase_06_evaluation/luna_lndb_spacing_comparison.csv"
+out = ROOT / "phase_03_evaluation/luna_lndb_spacing_comparison.csv"
 out.parent.mkdir(parents=True, exist_ok=True)
 
 pd.concat([luna_df, lndb_df], ignore_index=True).to_csv(out, index=False)

@@ -25,8 +25,8 @@ The paper reports 9,472,000 trainable parameters. The current TensorFlow graph h
 - `phase_02_source_model/model_tf2.py` — active Keras model.
 - `phase_02_source_model/train_mgi_tf2_paper_subset.py` — active subset trainer.
 - `phase_02_source_model/predict_mgi_tf2_subset_cv.py` — row-aligned out-of-fold rescoring.
-- `phase_06_evaluation/evaluate_luna16_froc_subset.py` — coordinate-based subset CPM and bootstrap interval.
-- `phase_06_evaluation/run_e1_mc_dropout_tf.py` — frozen-weight E1 inference.
+- `phase_03_evaluation/evaluate_luna16_froc_subset.py` — coordinate-based subset CPM and bootstrap interval.
+- `phase_03_evaluation/run_e1_mc_dropout_tf.py` — frozen-weight E1 inference.
 - `runs/mgi_tf2_scan20_paper_cv/E2_rotation_tta/` — E2 predictions, CPM, and paired bootstrap differences.
 - `runs/mgi_tf2_scan20_paper_cv/E0_baseline/` — E0 result.
 - `runs/mgi_tf2_scan20_paper_cv/E1_mc_dropout/` — E1 predictions and result.
