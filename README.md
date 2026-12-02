@@ -19,6 +19,8 @@
 - [Data and evaluation scope](#data-and-evaluation-scope)
 - [Experiment 26 — size-aware routing](#experiment-26--size-aware-routing)
 - [Experiments 27–29 — validation and alternative heads](#experiments-2729--validation-and-alternative-heads)
+- [Experiments 30–32 follow-up studies](#experiments-3032-follow-up-studies)
+- [MC Dropout study](#mc-dropout-study)
 - [Earlier experiments](#earlier-experiments)
 - [Environment and reproduction](#environment-and-reproduction)
 - [Repository layout](#repository-layout)
@@ -28,7 +30,7 @@
 
 ## Overview
 
-This project studies transfer of the Multi-Scale Gradual Integration CNN (MGI-CNN), trained on LUNA16, to pulmonary-nodule finding classification in LNDb. Experiments examine test-time adaptation, feature-distribution shift, frozen-feature probes, class weighting, alternative classification heads, and size-aware routing.
+This project studies transfer of the Multi-Scale Gradual Integration CNN (MGI-CNN), trained on LUNA16, to pulmonary-nodule finding classification in LNDb. Experiments examine test-time adaptation, feature-distribution shift, frozen-feature probes, class weighting, alternative classification heads, size-aware routing, few-shot target adaptation, cross-stream disagreement, stream-specific robustness regularization, and MC Dropout uncertainty.
 
 The current results suggest that a **frozen-feature decision boundary** can improve LNDb ranking over the original MGI-CNN on this small candidate-level set. The apparent Fusion improvement is supported by the paired AUC bootstrap in Experiment 27, but differences in sensitivity at high specificity remain uncertain. The size-aware router did not improve over Fusion because every target example fell back to Fusion.
 
@@ -160,6 +162,97 @@ The CNN stayed frozen. The RBF SVM used all training positives plus 5,000 scan-a
 
 Sensitivity at matched LNDb specificity is calculated from the final-evaluation ROC and is **not** used to set operating thresholds. The confusion matrices using thresholds calibrated on LUNA OOF are in `target_metrics.json`. The source-only selection criterion chose the original MGI-CNN by LUNA sensitivity at 95% specificity; the target results are descriptive, not a tuning signal. The Linear SVM had the highest LNDb AUC among these heads, while RBF SVM had the highest sensitivity at 90% specificity; neither was uniformly best across operating points. With 42 scans, these differences remain exploratory and Experiment 29 did not calculate paired confidence intervals.
 
+## Experiments 30–32 follow-up studies
+
+The full methods, fold checks, per-experiment configurations, plots, and aggregate metrics are in the [experiment report](EXPERIMENTS_30_32_REPORT.md) and [consolidated results CSV](EXPERIMENTS_30_32_RESULTS.csv). These studies reuse the frozen Experiment 26–29 caches and keep the main CNN unchanged.
+
+### Experiment 30 — few-shot target adaptation
+
+Five label-blind outer `GroupKFold` splits were used, with 20 sampling seeds at each few-shot budget. Each selected sample was shared across the compared heads; target labels from held-out scans were used only after predictions were saved.
+
+| Feature | Source-only AUC | Target-only LR, 1/class | 5/class | 10/class | 20/class | 40/class | Full outer-train labels |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Zoom-in | 0.7036 | 0.6927 | 0.7792 | 0.8066 | 0.8296 | 0.8392 | **0.8540** |
+| Zoom-out | 0.6428 | 0.6549 | 0.7109 | 0.7439 | 0.7716 | 0.7979 | 0.8216 |
+| Fusion | 0.7408 | 0.6675 | 0.7424 | 0.7765 | 0.8059 | 0.8276 | **0.8473** |
+
+Seed-based 95% intervals and scan-cluster bootstrap intervals are in `runs/experiment30_fewshot/fewshot_results.csv`. No few-shot budget through 40 examples/class came within 0.01 AUC of the within-study full target-only reference. At 40/class, mean label coverage was 29.07 unique CT scans; the full outer-training folds averaged 212 labeled findings from 33.6 scans. Source initialization and source regularization did not consistently improve over target-only LR as the budget increased.
+
+### Experiment 31 — cross-stream disagreement
+
+Branch scores were Platt-calibrated using LUNA OOF data only. Overall Fusion error-detection AUC/AP were 0.361/0.222 for absolute probability gap, 0.447/0.258 for calibrated-logit gap, 0.510/0.295 for binary disagreement, and 0.385/0.228 for Jensen–Shannon divergence. Entropy/inverse confidence scored 0.319/0.211. Negative distance to the decision boundary performed better at 0.727/0.542 overall and 0.959/0.743 for false negatives versus true positives. The source-derived high-confidence FN cutoff selected no LNDb positives, so that subgroup’s AUC/AP are unavailable. Aggregate metrics and plots are in `runs/experiment31_disagreement/`.
+
+### Experiment 32 — stream-specific sensitivity regularization
+
+Perturbation magnitudes and the consistency weight were selected on LUNA source validation only: Gaussian feature noise scale 0.05 for both streams, total lambda 0.01, with adaptive weight shares 0.575 ZI / 0.425 ZO. The CNN remained frozen.
+
+| Head | LNDb AUC | AP | Sensitivity @ 90% spec | @ 95% spec | @ 98% spec |
+|---|---:|---:|---:|---:|---:|
+| Fusion Logistic Regression | 0.7408 | 0.8589 | 0.3207 | 0.2391 | 0.1576 |
+| Linear SVM | **0.7601** | **0.8632** | 0.3696 | 0.2174 | 0.1685 |
+| MLP, no regularization | 0.7053 | 0.8373 | 0.3098 | 0.2663 | 0.1522 |
+| Ordinary feature-noise augmentation | 0.6834 | 0.8328 | 0.3261 | 0.2717 | 0.1359 |
+| ZI-only consistency | 0.7305 | 0.8488 | 0.3641 | 0.2500 | 0.1413 |
+| ZO-only consistency | 0.6886 | 0.8355 | 0.3533 | 0.2663 | 0.1359 |
+| Equal-weight consistency | 0.6967 | 0.8348 | 0.3587 | 0.2717 | 0.1196 |
+| Adaptive stream-specific consistency | 0.6857 | 0.8324 | **0.3967** | 0.2500 | 0.1304 |
+
+The adaptive method did not improve AUC over simpler baselines. Paired CT-cluster bootstrap showed lower AUC than Fusion LR (difference −0.0551, 95% CI [−0.0966, −0.0223]) and Linear SVM (−0.0744, [−0.1278, −0.0320]); comparisons with the MLP controls included zero. Its higher sensitivity at the 90% ROC point did not persist at 95% or 98% specificity. The method is treated as an experiment, **not claimed as novel**; related Jacobian, consistency, branch, cross-view, and noisy-feature methods are discussed in the separate report.
+
+## MC Dropout study
+
+**Implementation:** `phase_03_evaluation/run_lndb_mc_dropout_study.py` · **Outputs:** `runs/lndb_mc_dropout_abc/` · **Full report:** [MC_DROPOUT_EXPERIMENT_REPORT.md](MC_DROPOUT_EXPERIMENT_REPORT.md) · **Status:** Experiments A–C complete. No CNN retraining was performed. The study uses five frozen checkpoints, five stochastic seeds, and the same 265 finding-centered LNDb candidates across 42 scans. Dropout is active only for MC inference; BatchNorm remains in inference mode, and all inference weights are verified unchanged.
+
+The existing E1 K=20 run is LUNA16-only. The older LNDb uncertainty-gated TTA run used K=10 per checkpoint for a separate BN pseudo-label gate; it is not a matched K=50-per-checkpoint comparison.
+
+### A — MC sample-count sweep
+
+| Setting | ROC-AUC | AP | Sensitivity @ matched 95.06% specificity | TP / FP / FN / TN at 0.5 |
+|---|---:|---:|---:|---:|
+| Deterministic source ensemble | 0.6893 | 0.8347 | 0.2663 | 47 / 4 / 137 / 77 |
+| MC Dropout, K=10 | 0.6979 | 0.8365 | 0.2663 | 48 / 4 / 136 / 77 |
+| MC Dropout, K=20 | 0.6978 | 0.8356 | 0.2663 | 48 / 4 / 136 / 77 |
+| MC Dropout, K=50 | 0.6979 | 0.8357 | 0.2663 | 48 / 4 / 136 / 77 |
+
+The paired CT-cluster bootstrap used 5,000 valid resamples. AUC differences versus deterministic were +0.0086 (K=10; 95% CI −0.0072 to 0.0268), +0.0085 (K=20; −0.0068 to 0.0268), and +0.0086 (K=50; −0.0064 to 0.0268); all intervals include zero. Increasing K did not materially change ranking. K=50 corrected one deterministic false negative at threshold 0.5 and introduced no new errors.
+
+For K=50, mean probability variance was 0.0154: 0.00151 within-checkpoint Dropout variance and 0.01390 between-checkpoint variance. Mean MI was 0.04685 nats: 0.00461 within-checkpoint Dropout MI and 0.04224 between-checkpoint disagreement MI. Thus most ensemble epistemic uncertainty here comes from disagreement between source checkpoints, not stochastic Dropout within a checkpoint.
+
+### B — post-hoc error detection
+
+| Comparison | Signal | ROC-AUC | AP |
+|---|---|---:|---:|
+| Incorrect vs correct | Deterministic entropy | 0.486 | 0.496 |
+|  | MC predictive entropy | 0.523 | 0.529 |
+|  | MC expected entropy | **0.529** | **0.533** |
+|  | Total MC mutual information | 0.489 | 0.512 |
+| FN vs TP among positives | Deterministic entropy | 0.244 | 0.604 |
+|  | MC expected entropy | 0.341 | 0.645 |
+| High-confidence FN vs TN | Deterministic entropy | 0.456 | 0.467 |
+|  | MC expected entropy | 0.478 | 0.476 |
+
+The high-confidence FN definition is fixed as true positive label with deterministic probability `<0.01`; this selected 86 FNs versus 77 TN controls. Paired 5,000-valid CT-cluster intervals show MC expected entropy improves error-ranking AUC over deterministic entropy for all errors (+0.043, 95% CI +0.020 to +0.069), but its absolute AUC is still near chance. For FN-vs-TP, the absolute AUC remains below 0.5, so high entropy does not rank FNs as more uncertain than TPs. No reliable improvement was found for the fixed high-confidence-FN-vs-TN subgroup. Variance and MI were not strong overall error detectors.
+
+### C — adaptation comparison
+
+The controlled comparison evaluated 40 methods with five label-blind `LNDbID`-grouped folds, adapting on unlabeled candidates from four scan groups and scoring the disjoint fifth. It compares source-only and MC-only inference with full-pool BN/TENT and matched-budget low/high variance, low/high MI, entropy, and random selection at 25%, 50%, and 75%. These are **transductive** results; the existing prequential online-TENT experiment is separate and is not pooled with C.
+
+| Method | ROC-AUC mean ± seed SD | AP | Paired ΔAUC vs source (95% CI) |
+|---|---:|---:|---:|
+| Source-only deterministic | 0.6893 ± 0.0000 | 0.8347 | Reference |
+| MC Dropout only (K=10) | 0.6984 ± 0.0023 | 0.8370 | +0.0086 [−0.0067, +0.0268] |
+| Full-pool BN adaptation | 0.6300 ± 0.0000 | 0.8055 | −0.0593 [−0.1014, −0.0152] |
+| Full-pool affine-only TENT | 0.6889 ± 0.0000 | 0.8346 | −0.0004 [−0.0017, +0.0004] |
+| BN, low variance, 25% | 0.6815 ± 0.0036 | 0.8343 | −0.0074 [−0.0220, +0.0094] |
+| BN, low MI, 25% | 0.6850 ± 0.0014 | 0.8362 | −0.0040 [−0.0209, +0.0147] |
+| BN, high variance, 25% | 0.6514 ± 0.0011 | 0.8196 | −0.0374 [−0.0658, −0.0102] |
+| BN, high entropy, 25% | 0.6527 ± 0.0019 | 0.8201 | −0.0368 [−0.0652, −0.0095] |
+| BN, random, 25% | 0.6534 ± 0.0068 | 0.8207 | −0.0378 [−0.0555, −0.0204] |
+
+Every interval uses 5,000 valid paired CT-cluster resamples. Full-pool BN and the higher-uncertainty/random BN arms reduced ranking; low-uncertainty BN at 25% was closest but not significantly better than source-only. TENT remained near the source-only AUC across selectors/budgets, with no consistent improvement. Full per-method results are in `runs/lndb_mc_dropout_abc/C/summary_metrics.csv`; label-free predictions and state audits are in the same directory.
+
+All LNDb findings remain exploratory, finding-centered candidate classification—not independent detection, FROC, FP/scan, or clinical performance. Per-candidate predictions and scan identifiers are saved locally; this README reports aggregate results only.
+
 ## Earlier experiments
 
 ### Online test-time adaptation
@@ -195,7 +288,8 @@ These methods did not show a convincing improvement over the source-only classif
 - Python 3.12.11 · TensorFlow 2.21.0 · scikit-learn 1.9.1 · XGBoost 3.4.1
 - GPU inference/training verified on an NVIDIA GeForce RTX 4050 Laptop GPU.
 - `activate_tf_gpu.sh` activates `.venv_tf312` and configures the packaged CUDA libraries.
-- XGBoost is declared in `requirements.txt`; the CNN and frozen features are not retrained in Experiments 27–29.
+- XGBoost is declared in `requirements.txt`. Experiments 27–32 reuse frozen CNN features; Experiments 30 and 32 train only lightweight classification heads, and no CNN is retrained.
+- Detailed results: `EXPERIMENTS_30_32_REPORT.md`; consolidated aggregate metrics: `EXPERIMENTS_30_32_RESULTS.csv`.
 
 Run from the repository root:
 ```bash
@@ -204,6 +298,7 @@ python -m phase_03_evaluation.experiment27_paired_bootstrap --bootstrap-replicat
 python -m phase_03_evaluation.experiment28_fusion_class_weights --resume
 python -m phase_03_evaluation.experiment29_frozen_feature_heads \
   --resume --refresh-linear-svm
+python -m phase_03_evaluation.run_lndb_mc_dropout_study --stage all --resume
 ```
 
 Each experiment writes to its own `runs/experimentXX_.../` directory and protects non-empty outputs. `--resume` reuses completed fold artifacts. The current `.venv_tf312` does not include pytest; run tests with a Python environment that has pytest and the project dependencies:
@@ -211,7 +306,7 @@ Each experiment writes to its own `runs/experimentXX_.../` directory and protect
 python -m pytest -q
 ```
 
-The latest full test run completed with **22 passed**. A `RequestsDependencyWarning` appeared in the host test environment but did not affect test results.
+The latest full test run completed with **38 passed, 2 skipped**. The skips are TensorFlow-specific tests in the host pytest environment; selective Dropout/BN behavior and BN/TENT state updates were separately smoke-tested with the GPU-enabled TensorFlow environment. A `RequestsDependencyWarning` appeared in the host test environment but did not affect test results.
 
 ## Repository layout
 ```text
@@ -234,7 +329,11 @@ Selected scripts:
 | `phase_03_evaluation/experiment27_paired_bootstrap.py` | Paired LNDb scan-cluster confidence intervals |
 | `phase_03_evaluation/experiment28_fusion_class_weights.py` | LUNA-only class-weight sweep |
 | `phase_03_evaluation/experiment29_frozen_feature_heads.py` | Alternative frozen-feature classifier heads |
+| `phase_03_evaluation/experiment30_fewshot.py` | CT-grouped few-shot target adaptation |
+| `phase_03_evaluation/experiment31_cross_stream_disagreement.py` | Source-calibrated branch disagreement diagnostics |
+| `phase_03_evaluation/experiment32_stream_regularization.py` | Stream-specific feature-consistency ablations |
 | `phase_03_evaluation/run_lndb_tta_tf.py` | Cross-scan LNDb TTA evaluation |
+| `phase_03_evaluation/run_lndb_mc_dropout_study.py` | MC Dropout uncertainty and matched TTA study |
 
 ## Key diagnostic finding
 
@@ -247,8 +346,9 @@ At threshold 0.5, 86 of 137 false negatives (62.8%) received nodule probabilitie
 - There are only 81 LNDb negative findings; scan-clustered intervals are wide and comparisons are exploratory.
 - Source-calibrated thresholds produced substantially lower specificity on LNDb, indicating a domain/operating-point shift.
 - Diameter regression was weak and its calibrated interval forced all target findings to Fusion; dynamic routing did not improve over Fusion.
-- No Experiments 26–29 training, model selection, or threshold calibration used LNDb labels. LNDb labels were used for final aggregate evaluation; target-size strata remain unavailable without a verified diameter source.
-- Earlier LNDb-supervised probes are clearly separated from the source-only experiments.
+- Experiments 26–29 and 32 kept LNDb labels out of training, tuning, calibration, and threshold selection. Experiment 30 uses labeled findings only from each outer-training scan split for its stated few-shot arms; held-out scan labels are reserved for final evaluation. Experiment 31 uses target labels only for post hoc diagnostics.
+- Experiment 20's LNDb-supervised probes remain a separate historical diagnostic and were not reused for these follow-up studies.
+- LNDb size strata remain unavailable without a verified diameter source.
 - This project is for research and education, not clinical use.
 
 ## References
